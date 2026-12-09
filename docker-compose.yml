@@ -28,6 +28,43 @@ services:
     volumes:
       - ollama:/root/.ollama
 
+  # ---- Cijela aplikacija u Dockeru (opcionalno) ----
+  #   docker compose --profile app up -d --build      ->  http://localhost:3000
+  # Ollama (embeddingi) ostaje na racunalu domacinu; AI za odgovore iz rag/.env (Gemini/Claude).
+  rag:
+    profiles: ["app"]
+    build: ./rag
+    container_name: fiskal-rag
+    env_file: ./rag/.env
+    environment:
+      DATABASE_URL: postgresql://fiskal:fiskal@db:5432/fiskal
+      OLLAMA_URL: ${OLLAMA_URL_DOCKER:-http://host.docker.internal:11434}
+      # localhost u rag/.env ne vrijedi unutar kontejnera; prazno = prodaja iz CSV-a
+      SALES_DSN: ${SALES_DSN_DOCKER:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./logs:/app/logs
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  gateway:
+    profiles: ["app"]
+    build: ./gateway
+    container_name: fiskal-gateway
+    env_file:
+      - path: ./gateway/.env
+        required: false
+    environment:
+      RAG_URL: http://rag:8000
+    ports:
+      - "3000:3000"
+    depends_on:
+      - rag
+    restart: unless-stopped
+
 volumes:
   pgdata:
   ollama:
