@@ -15,17 +15,24 @@ import asyncio
 import json
 import os
 import re
+import time
+from datetime import datetime, timezone
+from pathlib import Path
 from contextlib import asynccontextmanager
 
 import httpx
 import numpy as np
+import psycopg
 from dotenv import load_dotenv
+from psycopg.conninfo import make_conninfo
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pgvector.psycopg import register_vector
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, Field
+
+import sales_sql
 
 load_dotenv()
 
@@ -37,10 +44,23 @@ LLM_MODEL = os.getenv("LLM_MODEL", "qwen2.5:7b")               # za ollama
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "").strip()
 ANTHROPIC_MODEL = os.getenv("ANTHROPIC_MODEL", "claude-haiku-5-5")
 MAX_TOKENS = int(os.getenv("MAX_TOKENS", "800"))
+# Prodaja: AI-generirani SQL se izvrsava kao korisnik koji smije samo citati tablicu sales
+RO_DSN = make_conninfo(DATABASE_URL, user=os.getenv("SALES_RO_USER", "fiskal_ro"),
+                       password=os.getenv("SALES_RO_PASSWORD", "fiskal_ro"))
+TRACE_FILE = Path(__file__).resolve().parent.parent / "logs" / "traces.jsonl"
 # "openai" = bilo koji OpenAI-kompatibilan servis: Groq, Gemini, OpenAI, OpenRouter...
 OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL", "https://api.groq.com/openai/v1").rstrip("/")
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "").strip()
 OPENAI_MODEL = os.getenv("OPENAI_MODEL", "openai/gpt-oss-120b")
+# Rezervni model ako je glavni preopterecen (503) ili je potrosen limit (429)
+OPENAI_FALLBACK_MODEL = os.getenv("OPENAI_FALLBACK_MODEL", "").strip()
+# Manje "razmisljanja" = brzi odgovor (Gemini/OpenAI reasoning modeli). Prazno = zadano ponasanje.
+OPENAI_REASONING_EFFORT = os.getenv("OPENAI_REASONING_EFFORT", "").strip()
+RETRY_STATUSES = {429, 500, 502, 503, 504}
+RETRY_DELAYS = [2, 5, 10]
+# Circuit breaker: model koji je upravo pao preskacemo neko vrijeme umjesto da svaki put cekamo 17 s
+MODEL_COOLDOWN_S = int(os.getenv("MODEL_COOLDOWN_S", "300"))
+_model_down_until: dict[str, float] = {}
 ACTIVE_MODEL = {"anthropic": ANTHROPIC_MODEL, "openai": OPENAI_MODEL}.get(LLM_PROVIDER, LLM_MODEL)
 TOP_K = int(os.getenv("TOP_K", "5"))
 KEEP_ALIVE = os.getenv("KEEP_ALIVE", "30m")   # koliko dugo model ostaje u RAM-u
@@ -289,30 +309,66 @@ async def stream_anthropic(client: httpx.AsyncClient, messages: list[dict]):
 
 
 async def stream_openai(client: httpx.AsyncClient, messages: list[dict]):
-    """OpenAI-kompatibilan /chat/completions (Groq, Gemini, OpenAI, OpenRouter...)."""
+    """OpenAI-kompatibilan /chat/completions (Groq, Gemini, OpenAI, OpenRouter...).
+    Kod 429/5xx ponavlja s pauzom, a zatim proba rezervni model (OPENAI_FALLBACK_MODEL)."""
     if not OPENAI_API_KEY:
         raise RuntimeError("OPENAI_API_KEY nije upisan u rag/.env")
-    async with client.stream("POST", f"{OPENAI_BASE_URL}/chat/completions",
-        headers={"Authorization": f"Bearer {OPENAI_API_KEY}", "Content-Type": "application/json"},
-        json={"model": OPENAI_MODEL, "messages": messages, "stream": True,
-              "temperature": 0.1, "max_tokens": MAX_TOKENS},
-    ) as r:
-        if r.status_code != 200:
-            body = (await r.aread()).decode(errors="replace")
-            hint = " (limit besplatnog plana - pricekaj minutu)" if r.status_code == 429 else ""
-            raise RuntimeError(f"{OPENAI_BASE_URL} {r.status_code}{hint}: {body[:300]}")
-        async for line in r.aiter_lines():
-            if not line.startswith("data: "):
-                continue
-            data = line[6:].strip()
-            if data == "[DONE]":
-                break
-            ev = json.loads(data)
-            choices = ev.get("choices") or []
-            if choices:
-                text = (choices[0].get("delta") or {}).get("content") or ""
-                if text:
-                    yield text
+    global OPENAI_REASONING_EFFORT
+    models = [OPENAI_MODEL] + ([OPENAI_FALLBACK_MODEL] if OPENAI_FALLBACK_MODEL else [])
+    last_err = ""
+    now = time.monotonic()
+    healthy = [m for m in models if _model_down_until.get(m, 0) <= now]
+    if healthy and len(healthy) < len(models):
+        skipped = [m for m in models if m not in healthy]
+        print(f"[LLM] preskacem {', '.join(skipped)} (nedavno nedostupan)")
+    for model in healthy or models:
+        is_last = model == (healthy or models)[-1]
+        delays = [0] + (RETRY_DELAYS if is_last else [2])   # brzo na rezervni, strpljivo na zadnjem
+        for attempt, delay in enumerate(delays):
+            if delay:
+                await asyncio.sleep(delay)
+            payload = {"model": model, "messages": messages, "stream": True,
+                       "temperature": 0.1, "max_tokens": MAX_TOKENS}
+            if OPENAI_REASONING_EFFORT:
+                payload["reasoning_effort"] = OPENAI_REASONING_EFFORT
+            async with client.stream("POST", f"{OPENAI_BASE_URL}/chat/completions",
+                headers={"Authorization": f"Bearer {OPENAI_API_KEY}", "Content-Type": "application/json"},
+                json=payload,
+            ) as r:
+                if r.status_code == 400 and OPENAI_REASONING_EFFORT:
+                    body = (await r.aread()).decode(errors="replace")
+                    if "reasoning" in body.lower():
+                        print(f"[LLM] {model} ne podrzava reasoning_effort={OPENAI_REASONING_EFFORT}, iskljucujem")
+                        OPENAI_REASONING_EFFORT = ""
+                        continue
+                    raise RuntimeError(f"{OPENAI_BASE_URL} 400: {body[:300]}")
+                if r.status_code in RETRY_STATUSES:
+                    body = (await r.aread()).decode(errors="replace")
+                    last_err = f"{model} {r.status_code}: {body[:200]}"
+                    print(f"[LLM] {model} vratio {r.status_code}, pokusaj {attempt + 1}/{len(delays)}")
+                    if attempt == len(delays) - 1:
+                        _model_down_until[model] = time.monotonic() + MODEL_COOLDOWN_S
+                    continue
+                if r.status_code != 200:
+                    body = (await r.aread()).decode(errors="replace")
+                    raise RuntimeError(f"{OPENAI_BASE_URL} {r.status_code}: {body[:300]}")
+                _model_down_until.pop(model, None)
+                if model != OPENAI_MODEL:
+                    print(f"[LLM] koristim rezervni model {model}")
+                async for line in r.aiter_lines():
+                    if not line.startswith("data: "):
+                        continue
+                    data = line[6:].strip()
+                    if data == "[DONE]":
+                        break
+                    ev = json.loads(data)
+                    choices = ev.get("choices") or []
+                    if choices:
+                        text = (choices[0].get("delta") or {}).get("content") or ""
+                        if text:
+                            yield text
+                return
+    raise RuntimeError(f"AI servis je preopterecen, pokusaj za minutu. ({last_err})")
 
 
 def generate(client: httpx.AsyncClient, messages: list[dict]):
@@ -340,6 +396,25 @@ async def retrieve_or_404(client, req: AskRequest) -> list[dict]:
     return hits
 
 
+# ---------- pomocno: cijeli odgovor odjednom + trace log ----------
+
+async def complete(client: httpx.AsyncClient, system: str, user: str) -> str:
+    msgs = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+    return "".join([t async for t in generate(client, msgs)]).strip()
+
+
+def trace(kind: str, **data) -> None:
+    """Svaki upit u logs/traces.jsonl (pitanje, izvori/SQL, odgovor, trajanje, model)."""
+    try:
+        TRACE_FILE.parent.mkdir(exist_ok=True)
+        rec = {"ts": datetime.now(timezone.utc).isoformat(), "kind": kind,
+               "model": f"{LLM_PROVIDER}:{ACTIVE_MODEL}", **data}
+        with TRACE_FILE.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(rec, ensure_ascii=False, default=str) + "\n")
+    except OSError:
+        pass
+
+
 # ---------- endpointi ----------
 
 @app.get("/health")
@@ -352,6 +427,14 @@ async def health(client: httpx.AsyncClient = Depends(get_http)):
                 return conn.execute("SELECT count(*) FROM chunks").fetchone()[0]
         status["chunks"] = await run_in_threadpool(count)
         status["db"] = True
+
+        def sales_count():
+            with pool.connection(timeout=5) as conn:
+                return conn.execute("SELECT count(*) FROM sales").fetchone()[0]
+        try:
+            status["sales"] = await run_in_threadpool(sales_count)
+        except Exception:
+            status["sales"] = 0
     except Exception as e:
         status["db_error"] = str(e)
     try:
@@ -385,13 +468,89 @@ async def ask_stream(req: AskRequest, client: httpx.AsyncClient = Depends(get_ht
     hits = await retrieve_or_404(client, req)
 
     async def gen():
-        yield sse("sources", [s.model_dump() for s in to_sources(hits)])
+        t0, parts, err = time.perf_counter(), [], None
+        sources = to_sources(hits)
+        yield sse("sources", [s.model_dump() for s in sources])
         try:
             async for token in generate(client, build_messages(req.question, hits)):
+                parts.append(token)
                 yield sse("token", token)
             yield sse("done", {"model": f"{LLM_PROVIDER}:{ACTIVE_MODEL}"})
         except Exception as e:
-            yield sse("error", str(e))
+            err = str(e)
+            yield sse("error", err)
+        finally:
+            trace("docs", question=req.question, answer="".join(parts), error=err,
+                  sources=[f"{s.filename}:{s.page}" for s in sources],
+                  ms=round((time.perf_counter() - t0) * 1000))
 
     return StreamingResponse(gen(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+# ---------- prodaja iz kase: pitanje -> SQL -> rezultat -> odgovor ----------
+
+class SalesAnswer(BaseModel):
+    answer: str
+    sql: str | None
+    columns: list[str]
+    rows: list[list]
+    row_count: int
+    model: str
+    ms: int
+
+
+def run_readonly(sql: str) -> tuple[list[str], list[list]]:
+    with psycopg.connect(RO_DSN, connect_timeout=5) as conn:
+        conn.read_only = True                       # READ ONLY transakcija
+        conn.execute("SET LOCAL statement_timeout = 5000")
+        cur = conn.execute(sales_sql.limited(sql))
+        cols = [d.name for d in cur.description]
+        rows = [[sales_sql.to_json_value(v) for v in r] for r in cur.fetchall()]
+        conn.rollback()
+    return cols, rows
+
+
+@app.post("/sales/ask", response_model=SalesAnswer)
+async def sales_ask(req: AskRequest, client: httpx.AsyncClient = Depends(get_http)):
+    t0 = time.perf_counter()
+    sql, cols, rows, last_err = None, [], [], None
+    prompt = req.question
+    try:
+        for attempt in range(2):                    # 1 popravak ako SQL pukne
+            raw = await complete(client, sales_sql.SQL_SYSTEM, prompt)
+            try:
+                sql = sales_sql.clean_sql(raw)
+            except sales_sql.UnsafeSQL as e:
+                last_err = f"Odbijen nesiguran SQL ({e})"
+                break
+            if "NEPOVEZANO" in sql:
+                ans = "To pitanje nije vezano uz prodaju. Za propise o fiskalizaciji prebaci se na karticu Propisi."
+                trace("sales", question=req.question, sql=sql, answer=ans)
+                return SalesAnswer(answer=ans, sql=None, columns=[], rows=[], row_count=0,
+                                   model=ACTIVE_MODEL, ms=round((time.perf_counter() - t0) * 1000))
+            try:
+                cols, rows = await run_in_threadpool(run_readonly, sql)
+                last_err = None
+                break
+            except psycopg.Error as e:
+                last_err = str(e).split("\n")[0]
+                prompt = (f"{req.question}\n\nPrethodni SQL:\n{sql}\n\nje vratio gresku:\n{last_err}\n"
+                          "Ispravi upit.")
+    except Exception as e:
+        raise HTTPException(502, f"LLM greska: {e}")
+
+    if last_err:
+        trace("sales", question=req.question, sql=sql, error=last_err)
+        raise HTTPException(422, f"Ne mogu izvrsiti upit: {last_err}")
+
+    try:
+        answer = await complete(client, sales_sql.ANSWER_SYSTEM,
+                                f"Pitanje: {req.question}\n\nSQL:\n{sql}\n\nRezultat:\n"
+                                f"{sales_sql.format_rows_for_llm(cols, rows)}")
+    except Exception as e:
+        answer = f"(Sazetak nije dostupan: {e})"
+    ms = round((time.perf_counter() - t0) * 1000)
+    trace("sales", question=req.question, sql=sql, rows=len(rows), answer=answer, ms=ms)
+    return SalesAnswer(answer=answer, sql=sql, columns=cols, rows=rows[:200], row_count=len(rows),
+                       model=ACTIVE_MODEL, ms=ms)

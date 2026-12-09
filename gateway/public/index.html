@@ -40,6 +40,16 @@
   .meta { font-size: 12px; color: var(--muted); margin-top: 6px; }
   .cursor::after { content: "▍"; animation: blink 1s steps(1) infinite; color: var(--accent); }
   @keyframes blink { 50% { opacity: 0; } }
+  .tabs { display: flex; gap: 4px; margin-left: 16px; }
+  .tabs button { border: 1px solid var(--border); background: var(--bg); color: var(--text); font: inherit;
+                 font-size: 14px; padding: 6px 12px; border-radius: 8px; cursor: pointer; }
+  .tabs button.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+  table.res { border-collapse: collapse; margin-top: 10px; font-size: 13px; white-space: normal; }
+  table.res th, table.res td { border: 1px solid var(--border); padding: 4px 8px; text-align: left; }
+  table.res th { background: var(--bg); }
+  table.res td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  pre.sql { background: var(--bg); padding: 8px 10px; border-radius: 8px; font-size: 12px; overflow-x: auto;
+            white-space: pre-wrap; margin: 8px 0 0; }
   .examples { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 30px; }
   .examples button { border: 1px solid var(--border); background: var(--panel); color: var(--text);
                      padding: 8px 12px; border-radius: 999px; cursor: pointer; font: inherit; font-size: 14px; }
@@ -56,15 +66,15 @@
 <body>
 <header>
   <h1>🧾 Fiskal Asistent</h1>
+  <div class="tabs">
+    <button id="tab-docs" class="active">📜 Propisi</button>
+    <button id="tab-sales">📊 Prodaja</button>
+  </div>
   <span id="status">provjeravam…</span>
 </header>
 
 <main id="chat"><div class="wrap" id="log">
-  <div class="examples" id="examples">
-    <button>Što ako fiskalizacija računa ne uspije?</button>
-    <button>Što je JIR, a što ZKI?</button>
-    <button>Koji podaci moraju biti na računu?</button>
-  </div>
+  <div class="examples" id="examples"></div>
 </div></main>
 
 <form id="form">
@@ -86,7 +96,8 @@ async function checkHealth() {
     const h = await (await fetch("/api/health")).json();
     const ok = h.rag && h.rag.db && h.rag.ollama;
     s.className = ok ? "ok" : "bad";
-    s.textContent = ok ? `spremno · ${h.rag.chunks} dijelova dokumenata` : "RAG servis nije spreman";
+    s.textContent = ok ? `spremno · ${h.rag.chunks} dijelova dokumenata · ${h.rag.sales ?? 0} stavki prodaje`
+                       : "RAG servis nije spreman";
   } catch { s.className = "bad"; s.textContent = "gateway nedostupan"; }
 }
 checkHealth();
@@ -171,9 +182,88 @@ async function* readSSE(response) {
   }
 }
 
+// ---- nacin rada: propisi (RAG) ili prodaja (text-to-SQL) ----
+const EXAMPLES = {
+  docs: ["Što ako fiskalizacija računa ne uspije?", "Što je JIR, a što ZKI?",
+         "Od kada se fiskaliziraju računi plaćeni na transakcijski račun?"],
+  sales: ["Koji artikl se najviše prodaje petkom?", "Kakav je promet po mjesecima?",
+          "U koje doba dana je najveća gužva?", "Koliki je udio plaćanja karticom?"],
+};
+let mode = "docs";
+function setMode(m) {
+  mode = m;
+  $("tab-docs").classList.toggle("active", m === "docs");
+  $("tab-sales").classList.toggle("active", m === "sales");
+  q.placeholder = m === "docs" ? "Postavi pitanje o fiskalizaciji…" : "Pitaj nešto o prodaji iz kase…";
+  let ex = $("examples");
+  if (!ex) { ex = document.createElement("div"); ex.className = "examples"; ex.id = "examples"; log.appendChild(ex); }
+  ex.textContent = "";
+  for (const t of EXAMPLES[m]) {
+    const b = document.createElement("button"); b.textContent = t; b.onclick = () => ask(t); ex.appendChild(b);
+  }
+  q.focus();
+}
+$("tab-docs").onclick = () => setMode("docs");
+$("tab-sales").onclick = () => setMode("sales");
+
+function renderTable(container, columns, rows) {
+  if (!rows.length) return;
+  const t = document.createElement("table"); t.className = "res";
+  const hr = t.insertRow();
+  for (const c of columns) { const th = document.createElement("th"); th.textContent = c; hr.appendChild(th); }
+  for (const r of rows.slice(0, 25)) {
+    const tr = t.insertRow();
+    r.forEach((v) => {
+      const td = tr.insertCell();
+      const num = typeof v === "number";
+      td.textContent = v === null ? "" : num ? v.toLocaleString("hr-HR", Number.isInteger(v) ? {} : { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : String(v);
+      if (num) td.className = "num";
+    });
+  }
+  container.appendChild(t);
+  if (rows.length > 25) {
+    const m = document.createElement("div"); m.className = "meta"; m.textContent = `prikazano 25 od ${rows.length} redova`;
+    container.appendChild(m);
+  }
+}
+
+async function askSales(question) {
+  const bot = addMsg("bot");
+  const body = document.createElement("div"); body.className = "cursor"; body.textContent = "Pišem SQL upit…";
+  bot.appendChild(body);
+  try {
+    const r = await fetch("/api/sales/ask", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || `Greška ${r.status}`);
+    body.classList.remove("cursor");
+    body.textContent = ""; appendBold(body, d.answer);
+    renderTable(bot, d.columns, d.rows);
+    if (d.sql) {
+      const det = document.createElement("details"); det.className = "sources";
+      const sum = document.createElement("summary"); sum.textContent = "SQL upit";
+      const pre = document.createElement("pre"); pre.className = "sql"; pre.textContent = d.sql;
+      det.append(sum, pre); bot.appendChild(det);
+    }
+    const meta = document.createElement("div"); meta.className = "meta";
+    meta.textContent = `${d.row_count} redova · ${(d.ms / 1000).toFixed(1)} s · ${d.model}`;
+    bot.appendChild(meta);
+  } catch (e) {
+    body.classList.remove("cursor"); bot.classList.add("error"); body.textContent = "⚠ " + e.message;
+  }
+}
+
 // ---- slanje ----
 async function ask(question) {
   if (busy || question.trim().length < 3) return;
+  if (mode === "sales") {
+    busy = true; sendBtn.disabled = true;
+    $("examples")?.remove();
+    addMsg("user", question);
+    try { await askSales(question); } finally { busy = false; sendBtn.disabled = false; q.focus(); chat.scrollTop = chat.scrollHeight; }
+    return;
+  }
   busy = true; sendBtn.disabled = true;
   $("examples")?.remove();
   addMsg("user", question);
@@ -230,7 +320,7 @@ q.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("form").requestSubmit(); }
 });
 q.addEventListener("input", () => { q.style.height = ""; q.style.height = q.scrollHeight + "px"; });
-document.querySelectorAll("#examples button").forEach((b) => b.onclick = () => ask(b.textContent));
+setMode("docs");
 </script>
 </body>
 </html>

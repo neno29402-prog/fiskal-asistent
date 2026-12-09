@@ -1,0 +1,13 @@
+{"id": "jir-def", "question": "Što je JIR?", "type": "answerable", "expect_docs": ["89 - 1233", "153 - 2278", "Usporedba", "Vodic"], "expect_keywords": ["jedinstven"]}
+{"id": "zki-def", "question": "Što je ZKI?", "type": "answerable", "expect_docs": ["89 - 1233", "153 - 2278"], "expect_keywords": ["zaštitn|zastitn"]}
+{"id": "jir-who", "question": "Tko generira JIR?", "type": "answerable", "expect_docs": ["89 - 1233", "Usporedba"], "expect_keywords": ["porezn"]}
+{"id": "naknadna", "question": "Što se radi ako blagajna ne dobije JIR zbog prekida internetske veze?", "type": "answerable", "expect_docs": ["153 - 2278"], "expect_keywords": ["naknadn"]}
+{"id": "transakcijski", "question": "Fiskaliziraju li se računi u krajnjoj potrošnji plaćeni na transakcijski račun?", "type": "answerable", "expect_docs": ["Računi u krajnjoj", "89 - 1233", "Vodic"], "expect_keywords": ["transakcijsk"]}
+{"id": "eracun-pdf", "question": "Je li PDF račun poslan e-mailom eRačun?", "type": "answerable", "expect_docs": ["Usporedba", "Vodic"], "expect_keywords": ["nije|ne smatra|ne može|ne moze"]}
+{"id": "mikroeracun", "question": "Što je MIKROeRAČUN i kome je namijenjen?", "type": "answerable", "expect_docs": ["Vodic"], "expect_keywords": ["besplatn"]}
+{"id": "b2c-b2b", "question": "Koja je razlika između fiskalizacije u krajnjoj potrošnji i fiskalizacije eRačuna?", "type": "answerable", "expect_docs": ["Usporedba", "89 - 1233", "Vodic"], "expect_keywords": ["eRačun"]}
+{"id": "certifikat", "question": "Kakav certifikat treba za fiskalizaciju računa?", "type": "answerable", "expect_docs": ["153 - 2278", "89 - 1233"], "expect_keywords": ["certifikat"]}
+{"id": "zakon-prestaje", "question": "Koji je zakon prestao važiti stupanjem na snagu novog Zakona o fiskalizaciji?", "type": "answerable", "expect_docs": ["89 - 1233"], "expect_keywords": ["prometu gotovinom"]}
+{"id": "oos-nogomet", "question": "Tko je osvojio Svjetsko prvenstvo u nogometu 2018.?", "type": "unanswerable", "expect_docs": [], "expect_keywords": []}
+{"id": "oos-recept", "question": "Kako se pravi espresso?", "type": "unanswerable", "expect_docs": [], "expect_keywords": []}
+{"id": "oos-porez-dobit", "question": "Kolika je stopa poreza na dobit za male poduzetnike?", "type": "unanswerable", "expect_docs": [], "expect_keywords": []}

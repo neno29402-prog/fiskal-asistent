@@ -28,3 +28,8 @@ Thumbs.db
 
 # stara kopija koju je GitHub Desktop napravio unutra
 fiskal-asistent/
+
+# generirani podaci
+data/
+logs/
+rag/evals/results-*.json

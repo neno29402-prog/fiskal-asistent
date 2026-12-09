@@ -133,6 +133,34 @@ app.post("/api/ask", rateLimit, async (req, res) => {
   }
 });
 
+// ---------- prodaja: pitanje -> SQL -> odgovor (obican JSON, bez streama) ----------
+app.post("/api/sales/ask", rateLimit, async (req, res) => {
+  const parsed = AskSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: parsed.error.issues[0]?.message ?? "Neispravan upit" });
+  }
+  const requestId = randomUUID();
+  const started = Date.now();
+  log("sales.start", { requestId, question: parsed.data.question });
+  try {
+    const r = await fetch(`${RAG_URL}/sales/ask`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Request-Id": requestId },
+      body: JSON.stringify({ question: parsed.data.question }),
+      signal: AbortSignal.timeout(180_000),
+    });
+    const body = await r.json().catch(() => ({}));
+    log(r.ok ? "sales.done" : "sales.error", {
+      requestId, status: r.status, rows: body.row_count, totalMs: Date.now() - started,
+    });
+    if (!r.ok) return res.status(r.status).json({ error: body.detail ?? "Greška RAG servisa." });
+    res.json(body);
+  } catch (e) {
+    log("sales.error", { requestId, stage: "connect", error: String(e) });
+    res.status(502).json({ error: "RAG servis nije dostupan." });
+  }
+});
+
 app.listen(PORT, () => {
   log("gateway.start", { port: PORT, rag: RAG_URL });
   console.log(`\n  Fiskal Asistent: http://localhost:${PORT}\n`);
