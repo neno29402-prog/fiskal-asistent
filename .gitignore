@@ -33,3 +33,6 @@ fiskal-asistent/
 data/
 logs/
 rag/evals/results-*.json
+
+testovi.log
+.pytest_cache/

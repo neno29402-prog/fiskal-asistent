@@ -1,5 +1,7 @@
 # Fiskal Asistent
 
+[![CI](https://github.com/neno29402-prog/fiskal-asistent/actions/workflows/ci.yml/badge.svg)](https://github.com/neno29402-prog/fiskal-asistent/actions/workflows/ci.yml)
+
 **LLM-powered RAG assistant for Croatian fiscalization law** — ask questions in Croatian about
 receipt fiscalization (JIR, ZKI, e-invoicing, deadlines) and get answers grounded in the official
 regulations, with clickable citations to the source document and page.
@@ -34,13 +36,16 @@ regulations, with clickable citations to the source document and page.
 
 ## Architecture
 
-```
-Browser ──POST /api/ask──▶ Node.js/TypeScript gateway :3000 ──POST /ask/stream──▶ FastAPI :8000
-        ◀──── SSE ───────   (validation, rate limit, logs)  ◀──── SSE ──────────   │
-                                                                                   ├─ PostgreSQL + pgvector
-                                                                                   │   hybrid search (RRF)
-                                                                                   ├─ Ollama: bge-m3 embeddings
-                                                                                   └─ LLM: Ollama | Claude | Gemini/Groq
+```mermaid
+flowchart LR
+    U[Browser chat UI] -- "POST /api/ask · SSE" --> G["Gateway<br/>Node.js / TypeScript<br/>validation · rate limit · access key · logs"]
+    A[AI agent<br/>Claude Desktop, IDE] -- MCP stdio --> M[MCP server]
+    G -- "POST /ask/stream · SSE" --> R["RAG API<br/>FastAPI"]
+    M --> R
+    R -- "hybrid search (RRF)" --> P[("PostgreSQL<br/>pgvector + full-text")]
+    R -- embeddings --> O["Ollama<br/>bge-m3 (local)"]
+    R -- "answers · text-to-SQL" --> L["LLM<br/>Gemini / Claude / Ollama<br/>retry · fallback · circuit breaker"]
+    R -- "read-only role, READ ONLY tx" --> S[("POS sales<br/>CSV import or POS database view")]
 ```
 
 | Layer | Tech |
@@ -52,7 +57,9 @@ Browser ──POST /api/ask──▶ Node.js/TypeScript gateway :3000 ──POST
 | UI | Vanilla JS chat with SSE parser, clickable citations, dark mode |
 | Analytics | text-to-SQL with static validation, read-only role, READ ONLY tx, timeouts |
 | Quality | offline eval harness (hit@k, citations, abstention), JSONL traces |
-| Infra | Docker Compose, one-click Windows setup scripts |
+| Agents | MCP server exposing the assistant as tools (`pitaj_propise`, `pitaj_prodaju`, `stanje`) |
+| Testing | pytest (API with mocked LLM/DB, SQL guard, CSV, evals, MCP), GitHub Actions CI |
+| Infra | Docker Compose (DB or whole app), non-root images, healthchecks, one-click Windows scripts |
 
 ## Quick start (Windows)
 
@@ -132,6 +139,45 @@ out-of-scope questions · p50 latency. Add cases to `rag/evals/questions.jsonl`.
 | Abstention on out-of-scope questions | 100% |
 | Latency p50 | **3.4 s** (down from 21 s) |
 
+## Tests & CI
+
+```bash
+pip install -r rag/requirements-dev.txt
+pytest                         # API (mocked LLM + DB), SQL guard, CSV import, evals, MCP
+cd gateway && npm run typecheck
+```
+
+Every push runs the same in [GitHub Actions](.github/workflows/ci.yml), plus a Docker build of
+both images. The API tests cover retry on HTTP 429/503, fallback to the reserve model and the
+circuit breaker, and assert that unsafe LLM-generated SQL is never executed.
+
+## Docker (whole app)
+
+```bash
+docker compose --profile app up -d --build     # db + RAG API + gateway -> http://localhost:3000
+```
+
+Ollama for embeddings stays on the host (`host.docker.internal`); the answer LLM comes from
+`rag/.env`. Images run as non-root users and have healthchecks.
+
+## MCP server (use it from AI agents)
+
+`rag/mcp_server.py` exposes the assistant over the Model Context Protocol, so Claude Desktop,
+Claude Code or any MCP-capable agent can call it as tools:
+
+| Tool | What it does |
+|---|---|
+| `pitaj_propise(pitanje)` | grounded answer about fiscalization law, with sources |
+| `pitaj_prodaju(pitanje)` | POS sales analytics, answer + markdown table |
+| `stanje()` | readiness: DB, indexed chunks, sales rows, active model |
+
+```json
+{ "mcpServers": { "fiskal-asistent": {
+    "command": "<repo>/rag/.venv/Scripts/python.exe",
+    "args": ["<repo>/rag/mcp_server.py"],
+    "env": { "FISKAL_API_URL": "http://localhost:8000" } } } }
+```
+
 ## Lessons learned
 
 - **Croatian needs multilingual embeddings** — an English-centric embedding model retrieved
@@ -156,4 +202,6 @@ out-of-scope questions · p50 latency. Add cases to `rag/evals/questions.jsonl`.
 - [x] Pluggable LLM providers (Ollama / Claude / OpenAI-compatible)
 - [x] POS sales CSV import with schema validation + natural-language analytics (text-to-SQL)
 - [x] Offline evaluation set + JSONL request tracing
+- [x] pytest suite + GitHub Actions CI, Docker images for the whole app
+- [x] MCP server for AI agents
 - [ ] LLM-as-judge faithfulness grading, Langfuse export
