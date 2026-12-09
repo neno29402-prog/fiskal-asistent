@@ -24,6 +24,11 @@ jobs:
           pytest -rA --tb=short 2>&1 | tee pytest.txt
           status=${PIPESTATUS[0]}
           { echo '### pytest'; echo '```'; tail -n 80 pytest.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$status" != "0" ]; then
+            # Greske kao anotacija: vidljive i bez prijave (i preko GitHub API-ja)
+            msg=$(tail -n 60 pytest.txt | sed ':a;N;$!ba;s/%/%25/g;s/\r/%0D/g;s/\n/%0A/g')
+            echo "::error title=pytest::$msg"
+          fi
           exit $status
 
   gateway:
