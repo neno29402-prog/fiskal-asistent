@@ -6,164 +6,287 @@
 <title>Fiskal Asistent</title>
 <style>
   :root {
-    --bg: #f6f7f9; --panel: #fff; --text: #1d2330; --muted: #6b7280;
-    --accent: #0f5bd7; --accent-soft: #e8f0fe; --border: #e3e6eb; --err: #b42318;
+    --bg: #f7f7f5; --panel: #ffffff; --text: #1c1f26; --muted: #6b7280; --faint: #9aa1ad;
+    --accent: #1f5eff; --accent-soft: #eaf0ff; --border: #e6e6e1; --user: #1f5eff; --err: #b42318;
+    --shadow: 0 1px 2px rgba(16,24,40,.04), 0 4px 16px rgba(16,24,40,.06);
   }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #111418; --panel: #1a1e24; --text: #e7e9ee; --muted: #9aa3b2;
-            --accent: #6ea8ff; --accent-soft: #1d2a40; --border: #2a303a; --err: #ff8a80; }
+    :root { --bg: #0f1115; --panel: #171a21; --text: #e8eaef; --muted: #a0a7b4; --faint: #6c7380;
+            --accent: #7aa2ff; --accent-soft: #1b2540; --border: #262a33; --user: #3b6cff; --err: #ff8a80;
+            --shadow: 0 1px 2px rgba(0,0,0,.3), 0 4px 16px rgba(0,0,0,.3); }
   }
   * { box-sizing: border-box; }
-  body { margin: 0; font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif;
-         background: var(--bg); color: var(--text); display: flex; flex-direction: column; height: 100vh; }
-  header { padding: 14px 20px; border-bottom: 1px solid var(--border); background: var(--panel);
-           display: flex; align-items: center; gap: 12px; }
-  header h1 { font-size: 17px; margin: 0; }
-  #status { margin-left: auto; font-size: 13px; color: var(--muted); }
-  #status::before { content: "●"; margin-right: 6px; color: var(--muted); }
-  #status.ok::before { color: #16a34a; } #status.bad::before { color: var(--err); }
-  main { flex: 1; overflow-y: auto; padding: 20px; }
-  .wrap { max-width: 780px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
-  .msg { padding: 12px 16px; border-radius: 12px; white-space: pre-wrap; word-wrap: break-word; }
-  .user { align-self: flex-end; background: var(--accent); color: #fff; max-width: 80%; }
-  .bot { align-self: flex-start; background: var(--panel); border: 1px solid var(--border); max-width: 100%; }
-  .bot.error { color: var(--err); }
-  .cite { display: inline-block; font-size: 11px; font-weight: 600; padding: 0 5px; margin: 0 1px;
-          border-radius: 4px; background: var(--accent-soft); color: var(--accent); cursor: pointer;
-          vertical-align: super; line-height: 1.4; }
-  .sources { margin-top: 10px; border-top: 1px solid var(--border); padding-top: 8px; font-size: 13px; }
-  .sources summary { cursor: pointer; color: var(--muted); }
+  html, body { height: 100%; }
+  body { margin: 0; font: 15.5px/1.6 "Segoe UI", system-ui, -apple-system, sans-serif;
+         background: var(--bg); color: var(--text); display: flex; flex-direction: column; }
+
+  /* ---------- header ---------- */
+  header { display: flex; align-items: center; gap: 14px; padding: 12px 20px;
+           background: color-mix(in srgb, var(--panel) 85%, transparent); backdrop-filter: blur(8px);
+           border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 5; }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .logo { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center;
+          background: linear-gradient(135deg, #1f5eff, #7b5cff); color: #fff; font-weight: 700; font-size: 15px; }
+  .brand b { font-size: 16px; letter-spacing: -.01em; }
+  .seg { display: inline-flex; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 3px; margin-left: 8px; }
+  .seg button { border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 14px;
+                padding: 5px 14px; border-radius: 7px; cursor: pointer; }
+  .seg button.active { background: var(--panel); color: var(--text); box-shadow: var(--shadow); font-weight: 600; }
+  .spacer { flex: 1; }
+  #status { width: 9px; height: 9px; border-radius: 50%; background: var(--faint); }
+  #status.ok { background: #16a34a; } #status.bad { background: var(--err); }
+  .icon-btn { border: 1px solid var(--border); background: var(--panel); color: var(--muted); font: inherit; font-size: 13px;
+              padding: 5px 10px; border-radius: 8px; cursor: pointer; }
+  .icon-btn.on { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+  #statusText { font-size: 12.5px; color: var(--muted); display: none; }
+  body.details #statusText { display: inline; }
+
+  /* ---------- chat ---------- */
+  main { flex: 1; overflow-y: auto; }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 28px 20px 24px; display: flex; flex-direction: column; gap: 22px; }
+
+  .hero { text-align: center; padding: 6vh 0 8px; }
+  .hero .logo { width: 52px; height: 52px; border-radius: 14px; font-size: 24px; margin: 0 auto 14px; }
+  .hero h2 { margin: 0 0 6px; font-size: 24px; letter-spacing: -.02em; }
+  .hero p { margin: 0; color: var(--muted); }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-top: 26px; text-align: left; }
+  .cards button { border: 1px solid var(--border); background: var(--panel); color: var(--text); font: inherit; font-size: 14px;
+                  padding: 12px 14px; border-radius: 12px; cursor: pointer; text-align: left; box-shadow: var(--shadow);
+                  transition: border-color .15s, transform .15s; }
+  .cards button:hover { border-color: var(--accent); transform: translateY(-1px); }
+
+  .row { display: flex; gap: 12px; }
+  .row.user { justify-content: flex-end; }
+  .bubble-user { background: var(--user); color: #fff; padding: 10px 15px; border-radius: 16px 16px 4px 16px;
+                 max-width: 80%; white-space: pre-wrap; word-wrap: break-word; }
+  .avatar { flex: none; width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center;
+            background: linear-gradient(135deg, #1f5eff, #7b5cff); color: #fff; font-weight: 700; font-size: 13px; margin-top: 2px; }
+  .answer { flex: 1; min-width: 0; padding-top: 3px; }
+  .answer p { margin: 0 0 .7em; } .answer p:last-child { margin-bottom: 0; }
+  .answer ul, .answer ol { margin: 0 0 .7em; padding-left: 1.3em; } .answer li { margin: .15em 0; }
+  .answer .error { color: var(--err); }
+
+  .cite { display: none; font-size: 10.5px; font-weight: 600; padding: 0 4px; margin: 0 1px; border-radius: 4px;
+          background: var(--accent-soft); color: var(--accent); cursor: pointer; vertical-align: super; line-height: 1.3; }
+  body.details .cite { display: inline-block; }
+
+  /* tipkanje */
+  .typing { display: inline-flex; gap: 5px; padding: 8px 0; }
+  .typing i { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); animation: bounce 1.2s infinite; }
+  .typing i:nth-child(2) { animation-delay: .15s; } .typing i:nth-child(3) { animation-delay: .3s; }
+  @keyframes bounce { 0%, 60%, 100% { opacity: .35; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-4px); } }
+
+  /* tablica rezultata (prodaja) */
+  .tbl { margin-top: 12px; overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); }
+  table.res { border-collapse: collapse; width: 100%; font-size: 14px; }
+  table.res th { text-align: left; font-weight: 600; color: var(--muted); font-size: 12.5px; padding: 8px 12px;
+                 border-bottom: 1px solid var(--border); background: var(--bg); }
+  table.res td { padding: 7px 12px; border-bottom: 1px solid var(--border); }
+  table.res tr:last-child td { border-bottom: 0; }
+  table.res td.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+  /* tehnicki detalji - samo kad je ukljuceno */
+  .tech { display: none; margin-top: 12px; font-size: 13px; color: var(--muted); }
+  body.details .tech { display: block; }
+  .tech details { border-top: 1px dashed var(--border); padding-top: 8px; margin-top: 8px; }
+  .tech summary { cursor: pointer; }
   .src { margin: 8px 0; padding: 8px 10px; border-radius: 8px; background: var(--bg); }
   .src.flash { outline: 2px solid var(--accent); }
   .src b { color: var(--accent); }
-  .src small { color: var(--muted); display: block; margin-top: 4px; white-space: pre-wrap; }
-  .meta { font-size: 12px; color: var(--muted); margin-top: 6px; }
-  .cursor::after { content: "▍"; animation: blink 1s steps(1) infinite; color: var(--accent); }
-  @keyframes blink { 50% { opacity: 0; } }
-  .tabs { display: flex; gap: 4px; margin-left: 16px; }
-  .tabs button { border: 1px solid var(--border); background: var(--bg); color: var(--text); font: inherit;
-                 font-size: 14px; padding: 6px 12px; border-radius: 8px; cursor: pointer; }
-  .tabs button.active { background: var(--accent); color: #fff; border-color: var(--accent); }
-  table.res { border-collapse: collapse; margin-top: 10px; font-size: 13px; white-space: normal; }
-  table.res th, table.res td { border: 1px solid var(--border); padding: 4px 8px; text-align: left; }
-  table.res th { background: var(--bg); }
-  table.res td.num { text-align: right; font-variant-numeric: tabular-nums; }
-  pre.sql { background: var(--bg); padding: 8px 10px; border-radius: 8px; font-size: 12px; overflow-x: auto;
-            white-space: pre-wrap; margin: 8px 0 0; }
-  .examples { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 30px; }
-  .examples button { border: 1px solid var(--border); background: var(--panel); color: var(--text);
-                     padding: 8px 12px; border-radius: 999px; cursor: pointer; font: inherit; font-size: 14px; }
-  .examples button:hover { border-color: var(--accent); }
-  form { display: flex; gap: 10px; padding: 14px 20px; border-top: 1px solid var(--border); background: var(--panel); }
-  form .inner { max-width: 780px; margin: 0 auto; display: flex; gap: 10px; width: 100%; }
-  textarea { flex: 1; resize: none; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border);
-             background: var(--bg); color: var(--text); font: inherit; min-height: 44px; max-height: 160px; }
-  button.send { padding: 0 18px; border: 0; border-radius: 10px; background: var(--accent); color: #fff;
-                font: inherit; font-weight: 600; cursor: pointer; }
-  button.send:disabled { opacity: .5; cursor: default; }
+  .src small { display: block; margin-top: 4px; white-space: pre-wrap; }
+  pre.sql { background: var(--bg); padding: 8px 10px; border-radius: 8px; font-size: 12px; white-space: pre-wrap; margin: 8px 0 0; }
+
+  /* ---------- unos ---------- */
+  footer { padding: 12px 20px 18px; background: linear-gradient(to top, var(--bg) 70%, transparent); }
+  form { max-width: 760px; margin: 0 auto; display: flex; gap: 8px; align-items: flex-end; background: var(--panel);
+         border: 1px solid var(--border); border-radius: 16px; padding: 8px 8px 8px 14px; box-shadow: var(--shadow); }
+  form:focus-within { border-color: var(--accent); }
+  textarea { flex: 1; resize: none; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit;
+             padding: 6px 0; min-height: 24px; max-height: 160px; }
+  button.send { flex: none; width: 38px; height: 38px; border: 0; border-radius: 11px; background: var(--accent); color: #fff;
+                cursor: pointer; display: grid; place-items: center; }
+  button.send:disabled { opacity: .4; cursor: default; }
+  .hint { max-width: 760px; margin: 6px auto 0; text-align: center; font-size: 12px; color: var(--faint); }
 </style>
 </head>
 <body>
 <header>
-  <h1>🧾 Fiskal Asistent</h1>
-  <div class="tabs">
-    <button id="tab-docs" class="active">📜 Propisi</button>
-    <button id="tab-sales">📊 Prodaja</button>
+  <div class="brand"><div class="logo">F</div><b>Fiskal Asistent</b></div>
+  <div class="seg">
+    <button id="tab-docs" class="active">Propisi</button>
+    <button id="tab-sales">Prodaja</button>
   </div>
-  <span id="status">provjeravam…</span>
+  <div class="spacer"></div>
+  <span id="statusText"></span>
+  <span id="status" title="provjeravam…"></span>
+  <button class="icon-btn" id="detailsBtn" title="Prikaži tehničke detalje (izvori, SQL, vremena)">⚙ Detalji</button>
 </header>
 
-<main id="chat"><div class="wrap" id="log">
-  <div class="examples" id="examples"></div>
-</div></main>
+<main id="chat"><div class="wrap" id="log"></div></main>
 
-<form id="form">
-  <div class="inner">
-    <textarea id="q" rows="1" placeholder="Postavi pitanje o fiskalizaciji…" maxlength="1000"></textarea>
-    <button class="send" id="send" type="submit">Pošalji</button>
-  </div>
-</form>
+<footer>
+  <form id="form">
+    <textarea id="q" rows="1" maxlength="1000" placeholder="Postavi pitanje…"></textarea>
+    <button class="send" id="send" type="submit" aria-label="Pošalji">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+    </button>
+  </form>
+  <div class="hint">Odgovori se temelje na službenim propisima i podacima iz kase. Provjeri važne odluke sa stručnjakom.</div>
+</footer>
 
 <script>
 const $ = (id) => document.getElementById(id);
 const log = $("log"), chat = $("chat"), q = $("q"), sendBtn = $("send");
-let busy = false;
+let busy = false, mode = "docs";
 
-// ---- status ----
+// ---------- detalji (tehnicki prikaz) ----------
+function setDetails(on) {
+  document.body.classList.toggle("details", on);
+  $("detailsBtn").classList.toggle("on", on);
+  try { localStorage.setItem("fa-details", on ? "1" : "0"); } catch {}
+}
+let detailsOn = false;
+try { detailsOn = localStorage.getItem("fa-details") === "1"; } catch {}
+setDetails(detailsOn);
+$("detailsBtn").onclick = () => setDetails(!document.body.classList.contains("details"));
+
+// ---------- status ----------
 async function checkHealth() {
-  const s = $("status");
+  const dot = $("status"), txt = $("statusText");
   try {
     const h = await (await fetch("/api/health")).json();
     const ok = h.rag && h.rag.db && h.rag.ollama;
-    s.className = ok ? "ok" : "bad";
-    s.textContent = ok ? `spremno · ${h.rag.chunks} dijelova dokumenata · ${h.rag.sales ?? 0} stavki prodaje`
-                       : "RAG servis nije spreman";
-  } catch { s.className = "bad"; s.textContent = "gateway nedostupan"; }
+    dot.className = ok ? "ok" : "bad";
+    const info = ok ? `${h.rag.chunks} dijelova dok. · ${h.rag.sales ?? 0} stavki prodaje · ${h.rag.llm ?? ""}` : "servis nije spreman";
+    dot.title = ok ? "Spremno" : "Servis nije spreman"; txt.textContent = info;
+  } catch { dot.className = "bad"; dot.title = "Nije dostupno"; txt.textContent = "gateway nedostupan"; }
 }
 checkHealth();
 
-// ---- pomocne ----
-function addMsg(cls, text = "") {
-  const d = document.createElement("div");
-  d.className = "msg " + cls;
-  d.textContent = text;
-  log.appendChild(d);
-  chat.scrollTop = chat.scrollHeight;
-  return d;
+// ---------- nacin rada ----------
+const MODES = {
+  docs: { title: "Pitaj o fiskalizaciji", sub: "Odgovori iz Zakona o fiskalizaciji, pravilnika i uputa Porezne uprave.",
+          placeholder: "Npr. što je JIR?",
+          examples: ["Što je JIR, a što ZKI?", "Što ako blagajna ne dobije JIR zbog prekida interneta?",
+                     "Fiskaliziraju li se računi plaćeni na transakcijski račun?", "Je li PDF poslan e-mailom eRačun?"] },
+  sales: { title: "Pitaj o prodaji", sub: "Analiza prometa iz kase: artikli, dani, sati, načini plaćanja.",
+           placeholder: "Npr. koji artikl se najviše prodaje petkom?",
+           examples: ["Koji artikl se najviše prodaje petkom?", "Kakav je promet po mjesecima?",
+                      "U koje doba dana je najveća gužva?", "Koliki je udio plaćanja karticom?"] },
+};
+function showHero() {
+  const m = MODES[mode];
+  const hero = document.createElement("div"); hero.className = "hero"; hero.id = "hero";
+  hero.innerHTML = '<div class="logo">F</div><h2></h2><p></p><div class="cards"></div>';
+  hero.querySelector("h2").textContent = m.title;
+  hero.querySelector("p").textContent = m.sub;
+  for (const t of m.examples) {
+    const b = document.createElement("button"); b.textContent = t; b.onclick = () => ask(t);
+    hero.querySelector(".cards").appendChild(b);
+  }
+  log.appendChild(hero);
+}
+function setMode(m) {
+  if (busy) return;
+  mode = m;
+  $("tab-docs").classList.toggle("active", m === "docs");
+  $("tab-sales").classList.toggle("active", m === "sales");
+  q.placeholder = MODES[m].placeholder;
+  log.textContent = "";          // novi nacin = novi razgovor
+  showHero(); q.focus();
+}
+$("tab-docs").onclick = () => setMode("docs");
+$("tab-sales").onclick = () => setMode("sales");
+
+// ---------- prikaz poruka ----------
+function scrollDown() { chat.scrollTop = chat.scrollHeight; }
+function addUser(text) {
+  $("hero")?.remove();
+  const r = document.createElement("div"); r.className = "row user";
+  const b = document.createElement("div"); b.className = "bubble-user"; b.textContent = text;
+  r.appendChild(b); log.appendChild(r); scrollDown();
+}
+function addBot() {
+  const r = document.createElement("div"); r.className = "row";
+  r.innerHTML = '<div class="avatar">F</div><div class="answer"><div class="body"><span class="typing"><i></i><i></i><i></i></span></div><div class="tech"></div></div>';
+  log.appendChild(r); scrollDown();
+  return { body: r.querySelector(".body"), tech: r.querySelector(".tech"), answer: r.querySelector(".answer") };
 }
 
-// Pretvara "[1]" u klikabilne oznake - gradi DOM, bez innerHTML (sigurno od XSS)
-function renderAnswer(el, text, msgId) {
-  el.textContent = "";
-  for (const part of text.split(/(\[\d+\])/g)) {
-    const m = part.match(/^\[(\d+)\]$/);
-    if (m) {
-      const c = document.createElement("span");
-      c.className = "cite"; c.textContent = m[1];
-      c.onclick = () => {
-        const det = el.parentElement.querySelector("details");
-        if (det) det.open = true;
-        const src = document.getElementById(`${msgId}-src-${m[1]}`);
-        if (src) { src.scrollIntoView({ behavior: "smooth", block: "center" });
-                   src.classList.add("flash"); setTimeout(() => src.classList.remove("flash"), 1200); }
-      };
-      el.appendChild(c);
-    } else appendBold(el, part);
+// Mali, sigurni markdown: odlomci, liste, **podebljano**, [n] citati. Gradi DOM, bez innerHTML.
+function inline(el, text, onCite) {
+  for (const part of text.split(/(\*\*[^*]+\*\*|\[\d+\])/g)) {
+    if (!part) continue;
+    const b = part.match(/^\*\*([^*]+)\*\*$/), c = part.match(/^\[(\d+)\]$/);
+    if (b) { const s = document.createElement("strong"); s.textContent = b[1]; el.appendChild(s); }
+    else if (c) { const s = document.createElement("span"); s.className = "cite"; s.textContent = c[1];
+                  if (onCite) s.onclick = () => onCite(c[1]); el.appendChild(s); }
+    else el.appendChild(document.createTextNode(part));
   }
 }
-
-// **tekst** -> <strong>tekst</strong> (bez innerHTML, sigurno)
-function appendBold(el, text) {
-  text.split(/(\*\*[^*]+\*\*)/g).forEach((seg) => {
-    const b = seg.match(/^\*\*([^*]+)\*\*$/);
-    if (b) { const s = document.createElement("strong"); s.textContent = b[1]; el.appendChild(s); }
-    else if (seg) el.appendChild(document.createTextNode(seg));
-  });
+function renderMarkdown(el, md, onCite) {
+  el.textContent = "";
+  // ukloni razmak prije citata u cistom prikazu ("tekst [1]." -> "tekst.")
+  const blocks = md.replace(/\r/g, "").split(/\n{2,}/);
+  for (const block of blocks) {
+    const lines = block.split("\n").filter((l) => l.trim());
+    if (!lines.length) continue;
+    const isUl = lines.every((l) => /^\s*[-*•]\s+/.test(l)), isOl = lines.every((l) => /^\s*\d+[.)]\s+/.test(l));
+    if (isUl || isOl) {
+      const list = document.createElement(isUl ? "ul" : "ol");
+      for (const l of lines) { const li = document.createElement("li"); inline(li, l.replace(/^\s*([-*•]|\d+[.)])\s+/, ""), onCite); list.appendChild(li); }
+      el.appendChild(list);
+    } else {
+      const p = document.createElement("p");
+      lines.forEach((l, i) => { if (i) p.appendChild(document.createElement("br")); inline(p, l.replace(/^#{1,6}\s+/, ""), onCite); });
+      el.appendChild(p);
+    }
+  }
 }
+// U cistom nacinu citati su skriveni, pa uklanjamo i razmak ispred njih
+const tidy = (s) => s.replace(/\s+(?=(\[\d+\])+)/g, (m) => document.body.classList.contains("details") ? m : "");
 
-function renderSources(container, sources, msgId) {
+function renderSources(tech, sources, id) {
   const det = document.createElement("details");
-  det.className = "sources";
-  const sum = document.createElement("summary");
-  sum.textContent = `Izvori (${sources.length})`;
-  det.appendChild(sum);
+  const sum = document.createElement("summary"); sum.textContent = `Izvori (${sources.length})`; det.appendChild(sum);
   for (const s of sources) {
-    const d = document.createElement("div");
-    d.className = "src"; d.id = `${msgId}-src-${s.id}`;
-    const b = document.createElement("b"); b.textContent = `[${s.id}] `;
-    d.appendChild(b);
+    const d = document.createElement("div"); d.className = "src"; d.id = `${id}-src-${s.id}`;
+    const b = document.createElement("b"); b.textContent = `[${s.id}] `; d.appendChild(b);
     d.appendChild(document.createTextNode(s.filename + (s.page ? `, str. ${s.page}` : "")));
-    const sm = document.createElement("small"); sm.textContent = s.excerpt + "…";
-    d.appendChild(sm);
+    const sm = document.createElement("small"); sm.textContent = s.excerpt + "…"; d.appendChild(sm);
     det.appendChild(d);
   }
-  container.appendChild(det);
+  tech.appendChild(det);
+}
+function meta(tech, text) { const m = document.createElement("div"); m.textContent = text; tech.appendChild(m); }
+
+function renderTable(container, columns, rows) {
+  if (!rows || !rows.length) return;
+  const wrap = document.createElement("div"); wrap.className = "tbl";
+  const t = document.createElement("table"); t.className = "res";
+  const hr = t.insertRow();
+  const numCol = columns.map((_, i) => rows.every((r) => r[i] === null || typeof r[i] === "number"));
+  columns.forEach((c, i) => {
+    const th = document.createElement("th");
+    const label = c.replace(/_/g, " ").replace(/\beur\b/i, "(EUR)");
+    th.textContent = label.charAt(0).toUpperCase() + label.slice(1);
+    if (numCol[i]) th.style.textAlign = "right";
+    hr.appendChild(th);
+  });
+  for (const r of rows.slice(0, 25)) {
+    const tr = t.insertRow();
+    r.forEach((v) => {
+      const td = tr.insertCell(), num = typeof v === "number";
+      td.textContent = v === null ? "" : num ? v.toLocaleString("hr-HR", Number.isInteger(v) ? {} : { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : String(v);
+      if (num) td.className = "num";
+    });
+  }
+  wrap.appendChild(t); container.appendChild(wrap);
 }
 
-// Parser SSE-a iz fetch streama (EventSource ne podrzava POST)
+// SSE parser za fetch (EventSource ne podrzava POST)
 async function* readSSE(response) {
-  const reader = response.body.getReader();
-  const dec = new TextDecoder();
+  const reader = response.body.getReader(), dec = new TextDecoder();
   let buf = "";
   while (true) {
     const { value, done } = await reader.read();
@@ -182,143 +305,67 @@ async function* readSSE(response) {
   }
 }
 
-// ---- nacin rada: propisi (RAG) ili prodaja (text-to-SQL) ----
-const EXAMPLES = {
-  docs: ["Što ako fiskalizacija računa ne uspije?", "Što je JIR, a što ZKI?",
-         "Od kada se fiskaliziraju računi plaćeni na transakcijski račun?"],
-  sales: ["Koji artikl se najviše prodaje petkom?", "Kakav je promet po mjesecima?",
-          "U koje doba dana je najveća gužva?", "Koliki je udio plaćanja karticom?"],
-};
-let mode = "docs";
-function setMode(m) {
-  mode = m;
-  $("tab-docs").classList.toggle("active", m === "docs");
-  $("tab-sales").classList.toggle("active", m === "sales");
-  q.placeholder = m === "docs" ? "Postavi pitanje o fiskalizaciji…" : "Pitaj nešto o prodaji iz kase…";
-  let ex = $("examples");
-  if (!ex) { ex = document.createElement("div"); ex.className = "examples"; ex.id = "examples"; log.appendChild(ex); }
-  ex.textContent = "";
-  for (const t of EXAMPLES[m]) {
-    const b = document.createElement("button"); b.textContent = t; b.onclick = () => ask(t); ex.appendChild(b);
-  }
-  q.focus();
-}
-$("tab-docs").onclick = () => setMode("docs");
-$("tab-sales").onclick = () => setMode("sales");
-
-function renderTable(container, columns, rows) {
-  if (!rows.length) return;
-  const t = document.createElement("table"); t.className = "res";
-  const hr = t.insertRow();
-  for (const c of columns) { const th = document.createElement("th"); th.textContent = c; hr.appendChild(th); }
-  for (const r of rows.slice(0, 25)) {
-    const tr = t.insertRow();
-    r.forEach((v) => {
-      const td = tr.insertCell();
-      const num = typeof v === "number";
-      td.textContent = v === null ? "" : num ? v.toLocaleString("hr-HR", Number.isInteger(v) ? {} : { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : String(v);
-      if (num) td.className = "num";
-    });
-  }
-  container.appendChild(t);
-  if (rows.length > 25) {
-    const m = document.createElement("div"); m.className = "meta"; m.textContent = `prikazano 25 od ${rows.length} redova`;
-    container.appendChild(m);
-  }
+function showError(ui, technical) {
+  ui.body.textContent = "";
+  const p = document.createElement("p"); p.className = "error";
+  p.textContent = "Trenutno ne mogu odgovoriti. Pokušaj ponovno za trenutak.";
+  ui.body.appendChild(p);
+  meta(ui.tech, "Greška: " + technical);
 }
 
-async function askSales(question) {
-  const bot = addMsg("bot");
-  const body = document.createElement("div"); body.className = "cursor"; body.textContent = "Pišem SQL upit…";
-  bot.appendChild(body);
-  try {
-    const r = await fetch("/api/sales/ask", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question }),
-    });
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(d.error || `Greška ${r.status}`);
-    body.classList.remove("cursor");
-    body.textContent = ""; appendBold(body, d.answer);
-    renderTable(bot, d.columns, d.rows);
-    if (d.sql) {
-      const det = document.createElement("details"); det.className = "sources";
-      const sum = document.createElement("summary"); sum.textContent = "SQL upit";
-      const pre = document.createElement("pre"); pre.className = "sql"; pre.textContent = d.sql;
-      det.append(sum, pre); bot.appendChild(det);
-    }
-    const meta = document.createElement("div"); meta.className = "meta";
-    meta.textContent = `${d.row_count} redova · ${(d.ms / 1000).toFixed(1)} s · ${d.model}`;
-    bot.appendChild(meta);
-  } catch (e) {
-    body.classList.remove("cursor"); bot.classList.add("error"); body.textContent = "⚠ " + e.message;
-  }
-}
-
-// ---- slanje ----
-async function ask(question) {
-  if (busy || question.trim().length < 3) return;
-  if (mode === "sales") {
-    busy = true; sendBtn.disabled = true;
-    $("examples")?.remove();
-    addMsg("user", question);
-    try { await askSales(question); } finally { busy = false; sendBtn.disabled = false; q.focus(); chat.scrollTop = chat.scrollHeight; }
-    return;
-  }
-  busy = true; sendBtn.disabled = true;
-  $("examples")?.remove();
-  addMsg("user", question);
-
-  const msgId = "m" + Date.now();
-  const bot = addMsg("bot");
-  const body = document.createElement("div");
-  body.className = "cursor";
-  bot.appendChild(body);
-
-  const t0 = performance.now();
+// ---------- propisi (RAG, streaming) ----------
+async function askDocs(question, ui) {
+  const id = "m" + Date.now(), t0 = performance.now();
   let answer = "", sources = [], tFirst = null;
-
-  try {
-    const r = await fetch("/api/ask", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question }),
-    });
-    if (!r.ok) {
-      const e = await r.json().catch(() => ({}));
-      throw new Error(e.error || `Greška ${r.status}`);
-    }
-    for await (const { event, data } of readSSE(r)) {
-      if (event === "sources") sources = data;
-      else if (event === "token") {
-        if (tFirst === null) tFirst = performance.now() - t0;
-        answer += data;
-        renderAnswer(body, answer, msgId);
-        chat.scrollTop = chat.scrollHeight;
-      } else if (event === "error") throw new Error(data);
-    }
-    body.classList.remove("cursor");
-    if (sources.length) renderSources(bot, sources, msgId);
-    const meta = document.createElement("div");
-    meta.className = "meta";
-    meta.textContent = `prvi token ${(tFirst / 1000).toFixed(1)} s · ukupno ${((performance.now() - t0) / 1000).toFixed(1)} s`;
-    bot.appendChild(meta);
-  } catch (e) {
-    body.classList.remove("cursor");
-    bot.classList.add("error");
-    body.textContent = "⚠ " + e.message;
-  } finally {
-    busy = false; sendBtn.disabled = false; q.focus();
-    chat.scrollTop = chat.scrollHeight;
+  const onCite = (n) => {
+    const det = ui.tech.querySelector("details"); if (det) det.open = true;
+    const src = document.getElementById(`${id}-src-${n}`);
+    if (src) { src.scrollIntoView({ behavior: "smooth", block: "center" }); src.classList.add("flash"); setTimeout(() => src.classList.remove("flash"), 1200); }
+  };
+  const r = await fetch("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question }) });
+  if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.error || `HTTP ${r.status}`); }
+  for await (const { event, data } of readSSE(r)) {
+    if (event === "sources") sources = data;
+    else if (event === "token") {
+      if (tFirst === null) tFirst = performance.now() - t0;
+      answer += data; renderMarkdown(ui.body, tidy(answer), onCite); scrollDown();
+    } else if (event === "error") throw new Error(data);
   }
+  if (!answer) throw new Error("prazan odgovor");
+  if (sources.length) renderSources(ui.tech, sources, id);
+  meta(ui.tech, `prvi token ${(tFirst / 1000).toFixed(1)} s · ukupno ${((performance.now() - t0) / 1000).toFixed(1)} s`);
 }
 
-$("form").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const v = q.value; q.value = ""; q.style.height = "";
-  ask(v);
-});
-q.addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("form").requestSubmit(); }
-});
+// ---------- prodaja (text-to-SQL) ----------
+async function askSales(question, ui) {
+  const r = await fetch("/api/sales/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question }) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+  renderMarkdown(ui.body, d.answer);
+  renderTable(ui.answer.insertBefore(document.createElement("div"), ui.tech), d.columns, d.rows);
+  if (d.sql) {
+    const det = document.createElement("details");
+    const sum = document.createElement("summary"); sum.textContent = "SQL upit";
+    const pre = document.createElement("pre"); pre.className = "sql"; pre.textContent = d.sql;
+    det.append(sum, pre); ui.tech.appendChild(det);
+  }
+  meta(ui.tech, `${d.row_count} redova · ${(d.ms / 1000).toFixed(1)} s · ${d.model}`);
+}
+
+// ---------- slanje ----------
+async function ask(question) {
+  question = question.trim();
+  if (busy || question.length < 3) return;
+  busy = true; sendBtn.disabled = true;
+  addUser(question);
+  const ui = addBot();
+  try { await (mode === "sales" ? askSales : askDocs)(question, ui); }
+  catch (e) { showError(ui, e.message); }
+  finally { busy = false; sendBtn.disabled = false; q.focus(); scrollDown(); }
+}
+
+$("form").addEventListener("submit", (e) => { e.preventDefault(); const v = q.value; q.value = ""; q.style.height = ""; ask(v); });
+q.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("form").requestSubmit(); } });
 q.addEventListener("input", () => { q.style.height = ""; q.style.height = q.scrollHeight + "px"; });
 setMode("docs");
 </script>
