@@ -1,0 +1,33 @@
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    container_name: fiskal-db
+    environment:
+      POSTGRES_USER: fiskal
+      POSTGRES_PASSWORD: fiskal
+      POSTGRES_DB: fiskal
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fiskal -d fiskal"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Ollama u Dockeru je opcionalna (profil). Ako je Ollama instalirana na Windowsu,
+  # koristi se ta. Za Docker verziju: docker compose --profile ollama up -d
+  ollama:
+    profiles: ["ollama"]
+    image: ollama/ollama:latest
+    container_name: fiskal-ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama:/root/.ollama
+
+volumes:
+  pgdata:
+  ollama:

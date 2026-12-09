@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="hr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fiskal Asistent</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #fff; --text: #1d2330; --muted: #6b7280;
+    --accent: #0f5bd7; --accent-soft: #e8f0fe; --border: #e3e6eb; --err: #b42318;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #111418; --panel: #1a1e24; --text: #e7e9ee; --muted: #9aa3b2;
+            --accent: #6ea8ff; --accent-soft: #1d2a40; --border: #2a303a; --err: #ff8a80; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif;
+         background: var(--bg); color: var(--text); display: flex; flex-direction: column; height: 100vh; }
+  header { padding: 14px 20px; border-bottom: 1px solid var(--border); background: var(--panel);
+           display: flex; align-items: center; gap: 12px; }
+  header h1 { font-size: 17px; margin: 0; }
+  #status { margin-left: auto; font-size: 13px; color: var(--muted); }
+  #status::before { content: "●"; margin-right: 6px; color: var(--muted); }
+  #status.ok::before { color: #16a34a; } #status.bad::before { color: var(--err); }
+  main { flex: 1; overflow-y: auto; padding: 20px; }
+  .wrap { max-width: 780px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+  .msg { padding: 12px 16px; border-radius: 12px; white-space: pre-wrap; word-wrap: break-word; }
+  .user { align-self: flex-end; background: var(--accent); color: #fff; max-width: 80%; }
+  .bot { align-self: flex-start; background: var(--panel); border: 1px solid var(--border); max-width: 100%; }
+  .bot.error { color: var(--err); }
+  .cite { display: inline-block; font-size: 11px; font-weight: 600; padding: 0 5px; margin: 0 1px;
+          border-radius: 4px; background: var(--accent-soft); color: var(--accent); cursor: pointer;
+          vertical-align: super; line-height: 1.4; }
+  .sources { margin-top: 10px; border-top: 1px solid var(--border); padding-top: 8px; font-size: 13px; }
+  .sources summary { cursor: pointer; color: var(--muted); }
+  .src { margin: 8px 0; padding: 8px 10px; border-radius: 8px; background: var(--bg); }
+  .src.flash { outline: 2px solid var(--accent); }
+  .src b { color: var(--accent); }
+  .src small { color: var(--muted); display: block; margin-top: 4px; white-space: pre-wrap; }
+  .meta { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .cursor::after { content: "▍"; animation: blink 1s steps(1) infinite; color: var(--accent); }
+  @keyframes blink { 50% { opacity: 0; } }
+  .examples { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 30px; }
+  .examples button { border: 1px solid var(--border); background: var(--panel); color: var(--text);
+                     padding: 8px 12px; border-radius: 999px; cursor: pointer; font: inherit; font-size: 14px; }
+  .examples button:hover { border-color: var(--accent); }
+  form { display: flex; gap: 10px; padding: 14px 20px; border-top: 1px solid var(--border); background: var(--panel); }
+  form .inner { max-width: 780px; margin: 0 auto; display: flex; gap: 10px; width: 100%; }
+  textarea { flex: 1; resize: none; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border);
+             background: var(--bg); color: var(--text); font: inherit; min-height: 44px; max-height: 160px; }
+  button.send { padding: 0 18px; border: 0; border-radius: 10px; background: var(--accent); color: #fff;
+                font: inherit; font-weight: 600; cursor: pointer; }
+  button.send:disabled { opacity: .5; cursor: default; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🧾 Fiskal Asistent</h1>
+  <span id="status">provjeravam…</span>
+</header>
+
+<main id="chat"><div class="wrap" id="log">
+  <div class="examples" id="examples">
+    <button>Što ako fiskalizacija računa ne uspije?</button>
+    <button>Što je JIR, a što ZKI?</button>
+    <button>Koji podaci moraju biti na računu?</button>
+  </div>
+</div></main>
+
+<form id="form">
+  <div class="inner">
+    <textarea id="q" rows="1" placeholder="Postavi pitanje o fiskalizaciji…" maxlength="1000"></textarea>
+    <button class="send" id="send" type="submit">Pošalji</button>
+  </div>
+</form>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const log = $("log"), chat = $("chat"), q = $("q"), sendBtn = $("send");
+let busy = false;
+
+// ---- status ----
+async function checkHealth() {
+  const s = $("status");
+  try {
+    const h = await (await fetch("/api/health")).json();
+    const ok = h.rag && h.rag.db && h.rag.ollama;
+    s.className = ok ? "ok" : "bad";
+    s.textContent = ok ? `spremno · ${h.rag.chunks} dijelova dokumenata` : "RAG servis nije spreman";
+  } catch { s.className = "bad"; s.textContent = "gateway nedostupan"; }
+}
+checkHealth();
+
+// ---- pomocne ----
+function addMsg(cls, text = "") {
+  const d = document.createElement("div");
+  d.className = "msg " + cls;
+  d.textContent = text;
+  log.appendChild(d);
+  chat.scrollTop = chat.scrollHeight;
+  return d;
+}
+
+// Pretvara "[1]" u klikabilne oznake - gradi DOM, bez innerHTML (sigurno od XSS)
+function renderAnswer(el, text, msgId) {
+  el.textContent = "";
+  for (const part of text.split(/(\[\d+\])/g)) {
+    const m = part.match(/^\[(\d+)\]$/);
+    if (m) {
+      const c = document.createElement("span");
+      c.className = "cite"; c.textContent = m[1];
+      c.onclick = () => {
+        const det = el.parentElement.querySelector("details");
+        if (det) det.open = true;
+        const src = document.getElementById(`${msgId}-src-${m[1]}`);
+        if (src) { src.scrollIntoView({ behavior: "smooth", block: "center" });
+                   src.classList.add("flash"); setTimeout(() => src.classList.remove("flash"), 1200); }
+      };
+      el.appendChild(c);
+    } else appendBold(el, part);
+  }
+}
+
+// **tekst** -> <strong>tekst</strong> (bez innerHTML, sigurno)
+function appendBold(el, text) {
+  text.split(/(\*\*[^*]+\*\*)/g).forEach((seg) => {
+    const b = seg.match(/^\*\*([^*]+)\*\*$/);
+    if (b) { const s = document.createElement("strong"); s.textContent = b[1]; el.appendChild(s); }
+    else if (seg) el.appendChild(document.createTextNode(seg));
+  });
+}
+
+function renderSources(container, sources, msgId) {
+  const det = document.createElement("details");
+  det.className = "sources";
+  const sum = document.createElement("summary");
+  sum.textContent = `Izvori (${sources.length})`;
+  det.appendChild(sum);
+  for (const s of sources) {
+    const d = document.createElement("div");
+    d.className = "src"; d.id = `${msgId}-src-${s.id}`;
+    const b = document.createElement("b"); b.textContent = `[${s.id}] `;
+    d.appendChild(b);
+    d.appendChild(document.createTextNode(s.filename + (s.page ? `, str. ${s.page}` : "")));
+    const sm = document.createElement("small"); sm.textContent = s.excerpt + "…";
+    d.appendChild(sm);
+    det.appendChild(d);
+  }
+  container.appendChild(det);
+}
+
+// Parser SSE-a iz fetch streama (EventSource ne podrzava POST)
+async function* readSSE(response) {
+  const reader = response.body.getReader();
+  const dec = new TextDecoder();
+  let buf = "";
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let i;
+    while ((i = buf.indexOf("\n\n")) >= 0) {
+      const raw = buf.slice(0, i); buf = buf.slice(i + 2);
+      let event = "message", data = "";
+      for (const line of raw.split("\n")) {
+        if (line.startsWith("event: ")) event = line.slice(7);
+        else if (line.startsWith("data: ")) data += line.slice(6);
+      }
+      yield { event, data: data ? JSON.parse(data) : null };
+    }
+  }
+}
+
+// ---- slanje ----
+async function ask(question) {
+  if (busy || question.trim().length < 3) return;
+  busy = true; sendBtn.disabled = true;
+  $("examples")?.remove();
+  addMsg("user", question);
+
+  const msgId = "m" + Date.now();
+  const bot = addMsg("bot");
+  const body = document.createElement("div");
+  body.className = "cursor";
+  bot.appendChild(body);
+
+  const t0 = performance.now();
+  let answer = "", sources = [], tFirst = null;
+
+  try {
+    const r = await fetch("/api/ask", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question }),
+    });
+    if (!r.ok) {
+      const e = await r.json().catch(() => ({}));
+      throw new Error(e.error || `Greška ${r.status}`);
+    }
+    for await (const { event, data } of readSSE(r)) {
+      if (event === "sources") sources = data;
+      else if (event === "token") {
+        if (tFirst === null) tFirst = performance.now() - t0;
+        answer += data;
+        renderAnswer(body, answer, msgId);
+        chat.scrollTop = chat.scrollHeight;
+      } else if (event === "error") throw new Error(data);
+    }
+    body.classList.remove("cursor");
+    if (sources.length) renderSources(bot, sources, msgId);
+    const meta = document.createElement("div");
+    meta.className = "meta";
+    meta.textContent = `prvi token ${(tFirst / 1000).toFixed(1)} s · ukupno ${((performance.now() - t0) / 1000).toFixed(1)} s`;
+    bot.appendChild(meta);
+  } catch (e) {
+    body.classList.remove("cursor");
+    bot.classList.add("error");
+    body.textContent = "⚠ " + e.message;
+  } finally {
+    busy = false; sendBtn.disabled = false; q.focus();
+    chat.scrollTop = chat.scrollHeight;
+  }
+}
+
+$("form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const v = q.value; q.value = ""; q.style.height = "";
+  ask(v);
+});
+q.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("form").requestSubmit(); }
+});
+q.addEventListener("input", () => { q.style.height = ""; q.style.height = q.scrollHeight + "px"; });
+document.querySelectorAll("#examples button").forEach((b) => b.onclick = () => ask(b.textContent));
+</script>
+</body>
+</html>

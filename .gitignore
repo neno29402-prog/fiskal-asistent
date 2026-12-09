@@ -1,0 +1,30 @@
+# Secrets - NEVER commit
+.env
+*.env
+!.env.example
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Node
+node_modules/
+dist/
+
+# Local data / logs
+setup.log
+*.log
+docs/*.pdf
+docs/*.txt
+docs/*.md
+!docs/.gitkeep
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# stara kopija koju je GitHub Desktop napravio unutra
+fiskal-asistent/
