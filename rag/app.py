@@ -47,6 +47,10 @@ MAX_TOKENS = int(os.getenv("MAX_TOKENS", "800"))
 # Prodaja: AI-generirani SQL se izvrsava kao korisnik koji smije samo citati tablicu sales
 RO_DSN = make_conninfo(DATABASE_URL, user=os.getenv("SALES_RO_USER", "fiskal_ro"),
                        password=os.getenv("SALES_RO_PASSWORD", "fiskal_ro"))
+# Ako je postavljen, prodaja se cita izravno iz baze kase (npr. FortisKasa, pogled ai.sales)
+# umjesto iz uvezenog CSV-a. Korisnik u DSN-u mora imati SAMO SELECT na tom pogledu.
+SALES_DSN = os.getenv("SALES_DSN", "").strip() or None
+SALES_SOURCE = "kasa" if SALES_DSN else "csv"
 TRACE_FILE = Path(__file__).resolve().parent.parent / "logs" / "traces.jsonl"
 # "openai" = bilo koji OpenAI-kompatibilan servis: Groq, Gemini, OpenAI, OpenRouter...
 OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL", "https://api.groq.com/openai/v1").rstrip("/")
@@ -420,7 +424,7 @@ def trace(kind: str, **data) -> None:
 @app.get("/health")
 async def health(client: httpx.AsyncClient = Depends(get_http)):
     status = {"db": False, "ollama": False, "chunks": 0,
-              "llm": f"{LLM_PROVIDER}:{ACTIVE_MODEL}", "embed": EMBED_MODEL}
+              "llm": f"{LLM_PROVIDER}:{ACTIVE_MODEL}", "embed": EMBED_MODEL, "sales_source": SALES_SOURCE}
     try:
         def count():
             with pool.connection(timeout=5) as conn:
@@ -429,6 +433,9 @@ async def health(client: httpx.AsyncClient = Depends(get_http)):
         status["db"] = True
 
         def sales_count():
+            if SALES_DSN:
+                with psycopg.connect(SALES_DSN, connect_timeout=5) as c:
+                    return c.execute("SELECT count(*) FROM sales").fetchone()[0]
             with pool.connection(timeout=5) as conn:
                 return conn.execute("SELECT count(*) FROM sales").fetchone()[0]
         try:
@@ -501,7 +508,7 @@ class SalesAnswer(BaseModel):
 
 
 def run_readonly(sql: str) -> tuple[list[str], list[list]]:
-    with psycopg.connect(RO_DSN, connect_timeout=5) as conn:
+    with psycopg.connect(SALES_DSN or RO_DSN, connect_timeout=5) as conn:
         conn.read_only = True                       # READ ONLY transakcija
         conn.execute("SET LOCAL statement_timeout = 5000")
         cur = conn.execute(sales_sql.limited(sql))

@@ -15,6 +15,16 @@
             --accent: #7aa2ff; --accent-soft: #1b2540; --border: #262a33; --user: #3b6cff; --err: #ff8a80;
             --shadow: 0 1px 2px rgba(0,0,0,.3), 0 4px 16px rgba(0,0,0,.3); }
   }
+  body.tamna { --bg: #1d2124; --panel: #262b2f; --text: #eef0ee; --muted: #a7b0ad; --faint: #6f7875;
+               --accent: #e0a43a; --accent-soft: #3a3020; --border: #3a4146; --user: #b97f1c; --err: #ff8a80;
+               --shadow: 0 1px 2px rgba(0,0,0,.3), 0 4px 16px rgba(0,0,0,.3); }
+  body.svijetla { --bg: #f7f7f5; --panel: #ffffff; --text: #1c1f26; --muted: #6b7280; --faint: #9aa1ad;
+                  --accent: #1f5eff; --accent-soft: #eaf0ff; --border: #e6e6e1; --user: #1f5eff; --err: #b42318; }
+  body.embed .brand, body.embed .hint, body.embed .hero .logo { display: none; }
+  body.zakljucan .seg { display: none; }
+  body.embed header { padding: 8px 14px; }
+  body.embed .hero { padding-top: 3vh; }
+  body.embed .logo, body.embed .avatar { background: var(--accent); color: #1b1408; }
   * { box-sizing: border-box; }
   html, body { height: 100%; }
   body { margin: 0; font: 15.5px/1.6 "Segoe UI", system-ui, -apple-system, sans-serif;
@@ -119,7 +129,7 @@
   <div class="spacer"></div>
   <span id="statusText"></span>
   <span id="status" title="provjeravam…"></span>
-  <button class="icon-btn" id="detailsBtn" title="Prikaži tehničke detalje (izvori, SQL, vremena)">⚙ Detalji</button>
+  <button class="icon-btn" id="detailsBtn" hidden title="Sakrij tehničke detalje (Ctrl+Shift+D)">⚙ Detalji</button>
 </header>
 
 <main id="chat"><div class="wrap" id="log"></div></main>
@@ -139,16 +149,44 @@ const $ = (id) => document.getElementById(id);
 const log = $("log"), chat = $("chat"), q = $("q"), sendBtn = $("send");
 let busy = false, mode = "docs";
 
-// ---------- detalji (tehnicki prikaz) ----------
+// ---------- ugradnja u drugu aplikaciju (npr. kasu): ?embed=1&tema=tamna&akcent=%23e0a43a&kljuc=... ----------
+const params = new URLSearchParams(location.search);
+if (params.get("embed") === "1") document.body.classList.add("embed");
+if (params.get("tema") === "tamna") document.body.classList.add("tamna");
+if (params.get("tema") === "svijetla") document.body.classList.add("svijetla");
+if (/^#[0-9a-f]{3,8}$/i.test(params.get("akcent") || "")) document.body.style.setProperty("--accent", params.get("akcent"));
+let kljuc = params.get("kljuc") || "";
+try { if (kljuc) sessionStorage.setItem("fa-kljuc", kljuc); else kljuc = sessionStorage.getItem("fa-kljuc") || ""; } catch {}
+if (params.has("kljuc")) history.replaceState(null, "", location.pathname + location.search.replace(/([?&])kljuc=[^&]*&?/, "$1").replace(/[?&]$/, ""));
+
+// fetch koji salje pristupni kod; na 401 pita korisnika za kod i ponovi
+async function api(url, opts = {}) {
+  const send = () => fetch(url, { ...opts, headers: { ...(opts.headers || {}), "X-Asistent-Kljuc": kljuc } });
+  let r = await send();
+  if (r.status === 401) {
+    const k = prompt("Asistent je zaštićen. Upiši pristupni kod:");
+    if (!k) return r;
+    kljuc = k.trim();
+    try { sessionStorage.setItem("fa-kljuc", kljuc); } catch {}
+    r = await send();
+  }
+  return r;
+}
+
+// ---------- detalji (tehnicki prikaz: izvori, SQL, vremena) ----------
+// Korisnik ih ne vidi. Ukljucuje ih samo developer: ?dev=1 u adresi ili Ctrl+Shift+D.
 function setDetails(on) {
   document.body.classList.toggle("details", on);
   $("detailsBtn").classList.toggle("on", on);
-  try { localStorage.setItem("fa-details", on ? "1" : "0"); } catch {}
+  $("detailsBtn").hidden = !on;
 }
-let detailsOn = false;
-try { detailsOn = localStorage.getItem("fa-details") === "1"; } catch {}
-setDetails(detailsOn);
-$("detailsBtn").onclick = () => setDetails(!document.body.classList.contains("details"));
+setDetails(new URLSearchParams(location.search).get("dev") === "1");
+$("detailsBtn").onclick = () => setDetails(false);
+document.addEventListener("keydown", (e) => {
+  if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "d") {
+    e.preventDefault(); setDetails(!document.body.classList.contains("details"));
+  }
+});
 
 // ---------- status ----------
 async function checkHealth() {
@@ -157,7 +195,8 @@ async function checkHealth() {
     const h = await (await fetch("/api/health")).json();
     const ok = h.rag && h.rag.db && h.rag.ollama;
     dot.className = ok ? "ok" : "bad";
-    const info = ok ? `${h.rag.chunks} dijelova dok. · ${h.rag.sales ?? 0} stavki prodaje · ${h.rag.llm ?? ""}` : "servis nije spreman";
+    const izvor = h.rag?.sales_source === "kasa" ? "iz kase" : "iz CSV-a";
+    const info = ok ? `${h.rag.chunks} dijelova dok. · ${h.rag.sales ?? 0} stavki prodaje ${izvor} · ${h.rag.llm ?? ""}` : "servis nije spreman";
     dot.title = ok ? "Spremno" : "Servis nije spreman"; txt.textContent = info;
   } catch { dot.className = "bad"; dot.title = "Nije dostupno"; txt.textContent = "gateway nedostupan"; }
 }
@@ -195,8 +234,8 @@ function setMode(m) {
   log.textContent = "";          // novi nacin = novi razgovor
   showHero(); q.focus();
 }
-$("tab-docs").onclick = () => setMode("docs");
-$("tab-sales").onclick = () => setMode("sales");
+$("tab-docs").onclick = () => { if (!document.body.classList.contains("zakljucan")) setMode("docs"); };
+$("tab-sales").onclick = () => { if (!document.body.classList.contains("zakljucan")) setMode("sales"); };
 
 // ---------- prikaz poruka ----------
 function scrollDown() { chat.scrollTop = chat.scrollHeight; }
@@ -273,11 +312,13 @@ function renderTable(container, columns, rows) {
     if (numCol[i]) th.style.textAlign = "right";
     hr.appendChild(th);
   });
+  // stupac s barem jednom decimalom (iznosi) -> svi s 2 decimale; inace cijeli brojevi
+  const decCol = columns.map((c, i) => /eur|iznos|promet|cijena|udio/i.test(c) || rows.some((r) => typeof r[i] === "number" && !Number.isInteger(r[i])));
   for (const r of rows.slice(0, 25)) {
     const tr = t.insertRow();
-    r.forEach((v) => {
+    r.forEach((v, i) => {
       const td = tr.insertCell(), num = typeof v === "number";
-      td.textContent = v === null ? "" : num ? v.toLocaleString("hr-HR", Number.isInteger(v) ? {} : { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : String(v);
+      td.textContent = v === null ? "" : num ? v.toLocaleString("hr-HR", decCol[i] ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : { maximumFractionDigits: 3 }) : String(v);
       if (num) td.className = "num";
     });
   }
@@ -322,7 +363,7 @@ async function askDocs(question, ui) {
     const src = document.getElementById(`${id}-src-${n}`);
     if (src) { src.scrollIntoView({ behavior: "smooth", block: "center" }); src.classList.add("flash"); setTimeout(() => src.classList.remove("flash"), 1200); }
   };
-  const r = await fetch("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question }) });
+  const r = await api("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question }) });
   if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.error || `HTTP ${r.status}`); }
   for await (const { event, data } of readSSE(r)) {
     if (event === "sources") sources = data;
@@ -338,7 +379,7 @@ async function askDocs(question, ui) {
 
 // ---------- prodaja (text-to-SQL) ----------
 async function askSales(question, ui) {
-  const r = await fetch("/api/sales/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question }) });
+  const r = await api("/api/sales/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question }) });
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
   renderMarkdown(ui.body, d.answer);
@@ -367,7 +408,10 @@ async function ask(question) {
 $("form").addEventListener("submit", (e) => { e.preventDefault(); const v = q.value; q.value = ""; q.style.height = ""; ask(v); });
 q.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("form").requestSubmit(); } });
 q.addEventListener("input", () => { q.style.height = ""; q.style.height = q.scrollHeight + "px"; });
-setMode("docs");
+// ?nacin=prodaja ili ?nacin=propisi: samo taj nacin, bez kartica (npr. u kasi samo prodaja)
+const zakljucaniNacin = { prodaja: "sales", propisi: "docs" }[params.get("nacin")];
+if (zakljucaniNacin) document.body.classList.add("zakljucan");
+setMode(zakljucaniNacin || "docs");
 </script>
 </body>
 </html>

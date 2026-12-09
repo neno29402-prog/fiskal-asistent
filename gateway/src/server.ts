@@ -14,14 +14,28 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 
+// Postavke iz gateway/.env (ako postoji): PORT, RAG_URL, ASISTENT_KLJUC...
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+try { process.loadEnvFile(path.join(__dirname, "..", ".env")); } catch { /* nema .env - zadane vrijednosti */ }
+
 const PORT = Number(process.env.PORT ?? 3000);
 const RAG_URL = process.env.RAG_URL ?? "http://localhost:8000";
 const RATE_LIMIT_PER_MIN = Number(process.env.RATE_LIMIT_PER_MIN ?? 20);
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 app.use(express.json({ limit: "16kb" }));
 app.use(express.static(path.join(__dirname, "..", "public")));
+
+// ---------- pristupni kod ----------
+// Ako je ASISTENT_KLJUC postavljen, svaki /api poziv (osim /api/health) mora poslati
+// zaglavlje "X-Asistent-Kljuc". Bez toga netko na mrezi/internetu ne moze trositi AI limit.
+const KLJUC = (process.env.ASISTENT_KLJUC ?? "").trim();
+app.use("/api", (req, res, next) => {
+  if (!KLJUC || req.path === "/health") return next();
+  if (req.get("x-asistent-kljuc") === KLJUC) return next();
+  log("auth.denied", { ip: req.ip, path: req.path });
+  res.status(401).json({ error: "Potreban je pristupni kod." });
+});
 
 // ---------- logiranje ----------
 function log(event: string, data: Record<string, unknown>) {
@@ -55,7 +69,7 @@ const AskSchema = z.object({
 app.get("/api/health", async (_req, res) => {
   try {
     const r = await fetch(`${RAG_URL}/health`, { signal: AbortSignal.timeout(5000) });
-    res.json({ gateway: true, rag: await r.json() });
+    res.json({ gateway: true, auth: Boolean(KLJUC), rag: await r.json() });
   } catch (e) {
     res.status(503).json({ gateway: true, rag: null, error: String(e) });
   }
@@ -162,6 +176,6 @@ app.post("/api/sales/ask", rateLimit, async (req, res) => {
 });
 
 app.listen(PORT, () => {
-  log("gateway.start", { port: PORT, rag: RAG_URL });
+  log("gateway.start", { port: PORT, rag: RAG_URL, auth: Boolean(KLJUC) });
   console.log(`\n  Fiskal Asistent: http://localhost:${PORT}\n`);
 });

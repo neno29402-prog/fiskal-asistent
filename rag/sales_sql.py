@@ -19,7 +19,8 @@ SCHEMA_DOC = """Tablica sales (PostgreSQL), jedan red = jedna stavka na racunu u
   kolicina   NUMERIC    prodana kolicina
   cijena     NUMERIC    jedinicna cijena u EUR
   iznos      NUMERIC    kolicina * cijena u EUR
-  placanje   TEXT       'gotovina' ili 'kartica'"""
+  placanje   TEXT       'gotovina', 'kartica', 'transakcijski' ili 'ostalo'
+  operater   TEXT       ime konobara/operatera (postoji samo kad je spojena baza kase)"""
 
 SQL_SYSTEM = f"""Ti pretvaras pitanja na hrvatskom u JEDAN PostgreSQL SELECT upit.
 {SCHEMA_DOC}
