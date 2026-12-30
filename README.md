@@ -8,6 +8,12 @@ regulations, with clickable citations to the source document and page.
 
 ![screenshot](docs/screenshot.png)
 
+**Demo video (1 min):** [docs/demo.mp4](docs/demo.mp4)
+
+| Sales analytics (text-to-SQL) | Built into a Tauri POS (demo data) |
+| --- | --- |
+| ![sales](docs/screenshot-sales.png) | ![pos](docs/screenshot-pos.png) |
+
 ## Highlights
 
 - **Hybrid retrieval** — pgvector semantic search + PostgreSQL full-text search, merged with
